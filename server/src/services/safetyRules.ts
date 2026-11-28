@@ -8,6 +8,13 @@ export interface VitalsInput {
   oxygenSaturation?: number;
 }
 
+export interface SafetySubSymptomInput {
+  mainSymptomId: string;
+  subSymptomId: string;
+  label: string;
+  triggersRedFlag?: boolean;
+}
+
 export interface SafetyEvaluationResult {
   isRedFlag: boolean;
   redFlags: string[];
@@ -15,7 +22,8 @@ export interface SafetyEvaluationResult {
 
 export const evaluateDeterministicSafetyRules = (
   symptoms: string[],
-  vitals?: VitalsInput
+  vitals?: VitalsInput,
+  subSymptoms?: SafetySubSymptomInput[]
 ): SafetyEvaluationResult => {
   const redFlags: string[] = [];
   const normalized = symptoms.map((s) =>
@@ -35,6 +43,15 @@ export const evaluateDeterministicSafetyRules = (
   for (const [symKey, desc] of Object.entries(emergencySymptomMap)) {
     if (normalized.includes(symKey)) {
       redFlags.push(`Critical Symptom Indicator: ${desc}`);
+    }
+  }
+
+  // Critical Sub-Symptom Warning Indicators (only add if not already covered by main emergency symptom)
+  if (Array.isArray(subSymptoms)) {
+    for (const sub of subSymptoms) {
+      if (sub.triggersRedFlag && !emergencySymptomMap[sub.mainSymptomId]) {
+        redFlags.push(`Urgent Symptom Detail Reported: ${sub.label}`);
+      }
     }
   }
 

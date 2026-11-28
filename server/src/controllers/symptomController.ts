@@ -17,8 +17,11 @@ export const getAllSymptoms = async (
       const searchRegex = new RegExp(search.trim(), "i");
       filter.$or = [
         { displayName: searchRegex },
+        { clinicalName: searchRegex },
+        { bodyPart: searchRegex },
         { name: searchRegex },
         { description: searchRegex },
+        { "subSymptoms.label": searchRegex },
       ];
     }
 

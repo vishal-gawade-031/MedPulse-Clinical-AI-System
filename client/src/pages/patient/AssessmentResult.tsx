@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { useParams, Link } from "react-router-dom";
 import { assessmentService } from "../../services/assessmentService";
+import { symptomService } from "../../services/symptomService";
 import { Assessment } from "../../types";
 import { UrgencyBadge } from "../../components/clinical/UrgencyBadge";
 import { StatusBadge } from "../../components/clinical/StatusBadge";
@@ -32,9 +33,23 @@ import {
 export const AssessmentResult: React.FC = () => {
   const { id } = useParams<{ id: string }>();
   const [assessment, setAssessment] = useState<Assessment | null>(null);
+  const [symptomNames, setSymptomNames] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
   const [zoomPhoto, setZoomPhoto] = useState<boolean>(false);
+
+  useEffect(() => {
+    symptomService
+      .getAllSymptoms()
+      .then((list) => {
+        const map: Record<string, string> = {};
+        list.forEach((item) => {
+          map[item.symptomId] = item.displayName;
+        });
+        setSymptomNames(map);
+      })
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     if (id) {
@@ -187,15 +202,35 @@ export const AssessmentResult: React.FC = () => {
             <h3 className="text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">
               Reported Symptoms ({assessment.symptoms.length})
             </h3>
-            <div className="flex flex-wrap gap-1.5">
-              {assessment.symptoms.map((s, idx) => (
-                <span
-                  key={idx}
-                  className="px-2.5 py-1 bg-slate-100 text-slate-800 rounded-md text-xs font-medium border border-slate-200"
-                >
-                  {s.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase())}
-                </span>
-              ))}
+            <div className="space-y-2">
+              {assessment.symptoms.map((s, idx) => {
+                const subItems = (assessment.subSymptoms || []).filter(
+                  (sub) => sub.mainSymptomId === s
+                );
+                const label =
+                  symptomNames[s] ||
+                  s.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+                return (
+                  <div
+                    key={idx}
+                    className="px-3 py-2 bg-slate-50 text-slate-800 rounded-lg text-xs border border-slate-200"
+                  >
+                    <span className="font-semibold text-slate-900">{label}</span>
+                    {subItems.length > 0 && (
+                      <div className="flex flex-wrap gap-1 mt-1.5">
+                        {subItems.map((sub) => (
+                          <span
+                            key={sub.subSymptomId}
+                            className="px-2 py-0.5 rounded-full bg-white text-slate-600 border border-slate-200 text-[11px]"
+                          >
+                            {sub.label}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
             </div>
           </div>
 

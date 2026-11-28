@@ -325,4 +325,127 @@ The complete application was verified live in Chrome:
 
 This project is licensed under the MIT License — see the [LICENSE](LICENSE) file for details.
 Patient Portal: patient@hospital.org / Password123!
-Clinician / Admin: admin@hospital.org / AdminPass123!
+Clinician / Admin: admin@hospital.org / AdminPass123!I want to improve the symptom selection feature in my existing Online Doctor / Healthcare website.
+
+### 1. Main Requirement
+Convert the existing clinical symptom catalog into a simple, user-friendly, two-level checkbox selection system.
+
+Currently, the application displays approximately 52 symptoms with difficult medical terminology. Many normal users cannot understand these medical words.
+
+I want to make the symptom selection easy for everyone, including people with basic English knowledge.
+
+### 2. Simple Symptom Names
+Replace difficult medical terminology with easy-to-understand English.
+
+Examples:
+- Chest Discomfort / Retrosternal Pain → Chest Pain
+- Dizziness / Presyncope → Dizziness or Feeling Faint
+- Heart Palpitations → Fast or Irregular Heartbeat
+- Loss of Consciousness / Syncope → Fainting
+- Cutaneous Skin Rash → Skin Rash
+- Rhinorrhea → Runny Nose
+- Abdominal Distension → Stomach Bloating
+- Acid Regurgitation → Acid Coming into the Mouth
+- Constipation → Difficulty Passing Stool
+- Diarrhea → Loose or Watery Stool
+- Nausea → Feeling Like Vomiting
+- Fatigue → Tiredness or Weakness
+- Fever → High Body Temperature
+- Myalgia → Muscle Pain
+- Arthralgia → Joint Pain
+- Paresthesia → Numbness or Tingling
+- Cephalea → Headache
+- Dyspnea → Difficulty Breathing
+- Pharyngitis → Sore Throat
+- Dysuria → Pain While Urinating
+
+Keep the original medical terms internally wherever needed for diagnosis and backend compatibility.
+
+### 3. Expandable Related Symptoms
+When a user clicks a main symptom checkbox, automatically display three related sub-symptom checkboxes below it.
+
+Examples:
+
+**Headache**
+- Pain on one side of the head
+- Pain on the whole head
+- Pain in the forehead
+
+**Chest Pain**
+- Pain on the left side of the chest
+- Pain in the middle of the chest
+- Pain on the right side of the chest
+
+**Stomach Pain**
+- Pain in the upper stomach
+- Pain around the belly button
+- Pain in the lower stomach
+
+**Cough**
+- Dry cough (without mucus)
+- Cough with mucus
+- Cough with blood
+
+**Fever**
+- Mild fever
+- High fever
+- Fever with chills
+
+**Dizziness**
+- Feeling like the room is spinning
+- Feeling like fainting
+- Feeling unsteady while walking
+
+**Joint Pain**
+- Pain in one joint
+- Pain in multiple joints
+- Pain with swelling
+
+**Breathing Problems**
+- Difficulty breathing while walking
+- Difficulty breathing while resting
+- Difficulty breathing while lying down
+
+**Vomiting**
+- Vomiting once
+- Vomiting multiple times
+- Vomiting with stomach pain
+
+Apply the same logic to all existing symptoms in the catalog. Create medically meaningful sub-symptoms, not random or duplicate options.
+
+### 4. UI / UX Requirements
+- Display main symptoms as checkboxes.
+- When a main checkbox is selected, expand its related three sub-symptoms.
+- When unchecked, collapse its sub-symptoms and clear their selections.
+- Allow users to select multiple main symptoms.
+- Allow users to select multiple sub-symptoms.
+- Use smooth expand/collapse animations.
+- Make the interface responsive for mobile and desktop.
+- Use simple English and readable font sizes.
+- Group symptoms by body part (Head, Chest, Stomach, Skin, Ears, Respiratory System, etc.).
+- Clearly highlight selected symptoms.
+- Keep the design clean and suitable for a professional healthcare application.
+
+### 5. Data and Backend Integration
+- Preserve the existing symptom IDs and diagnosis-related mappings wherever possible.
+- Store both the main symptom ID and selected sub-symptom IDs.
+- Ensure selected symptoms are correctly passed to the existing prediction or diagnosis API.
+- Do not break existing API endpoints, database structures, or prediction algorithms.
+- If the existing backend only accepts main symptom IDs, implement a compatible mapping layer rather than changing the existing API without checking dependencies.
+
+### 6. Medical Safety
+- Do not present sub-symptoms as confirmed diseases.
+- These options should describe the location, type, severity, or associated features of symptoms.
+- Keep emergency warnings for severe chest pain, stroke signs, severe bleeding, fainting, and severe breathing difficulty.
+- Never hide emergency warnings behind optional selections.
+
+### 7. Important Implementation Instructions
+- First inspect my existing project structure, symptom catalog, components, backend APIs, and prediction logic.
+- Reuse the existing technologies and components.
+- Do not create a separate demo page.
+- Implement this feature directly into the existing symptom selection page.
+- Do not remove any existing functionality.
+- Ensure all 52 existing symptoms are retained and converted into simple language.
+- Test checkbox selection, expansion, collapse, data submission, and backend compatibility.
+
+The final result should be an easy-to-use symptom selection system where users can select a main symptom and then choose three more specific related symptoms.

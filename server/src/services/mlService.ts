@@ -1,6 +1,6 @@
 import axios from "axios";
 import { ENV } from "../config/env";
-import { evaluateDeterministicSafetyRules, VitalsInput } from "./safetyRules";
+import { evaluateDeterministicSafetyRules, SafetySubSymptomInput, VitalsInput } from "./safetyRules";
 import { Disease } from "../models/Disease";
 import { IVisualAnalysis } from "../models/Assessment";
 import { analyzeFallbackImage } from "./imageAnalysisService";
@@ -31,10 +31,11 @@ export const requestMLInference = async (
   vitals?: VitalsInput,
   context?: any,
   photoData?: string,
-  photoMetadata?: any
+  photoMetadata?: any,
+  subSymptoms?: SafetySubSymptomInput[]
 ): Promise<MLPredictionResponse> => {
   // 1. Evaluate deterministic red-flag safety rules
-  const safety = evaluateDeterministicSafetyRules(symptoms, vitals);
+  const safety = evaluateDeterministicSafetyRules(symptoms, vitals, subSymptoms);
 
   // 2. Call FastAPI ML Microservice
   try {

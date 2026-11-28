@@ -4,6 +4,7 @@ import { Notification } from "../models/Notification";
 import { AuthRequest } from "../types";
 import { requestMLInference } from "../services/mlService";
 import { logAuditEvent } from "../services/auditService";
+import { resolveCompatibleSymptoms } from "../services/symptomMappingService";
 
 export const createAssessment = async (
   req: AuthRequest,
@@ -15,10 +16,12 @@ export const createAssessment = async (
       return;
     }
 
-    const { symptoms, severityData, vitals, context, photoData, photoMetadata } = req.body;
+    const { symptoms, subSymptoms, severityData, vitals, context, photoData, photoMetadata } = req.body;
 
     const hasPhoto = Boolean(photoData && typeof photoData === "string" && photoData.trim().length > 0);
-    const resolvedSymptoms: string[] = Array.isArray(symptoms) ? [...symptoms] : [];
+    const resolvedPayload = resolveCompatibleSymptoms(symptoms, subSymptoms);
+    const resolvedSymptoms: string[] = [...resolvedPayload.mainSymptoms];
+    const inferenceSymptoms: string[] = [...resolvedPayload.inferenceSymptoms];
 
     if (resolvedSymptoms.length === 0 && !hasPhoto) {
       res.status(400).json({
@@ -33,8 +36,10 @@ export const createAssessment = async (
       const area = (photoMetadata?.bodyArea || "").toLowerCase();
       if (area.includes("eye") || area.includes("ocular")) {
         resolvedSymptoms.push("blurred_vision");
+        inferenceSymptoms.push("blurred_vision");
       } else {
         resolvedSymptoms.push("skin_lesions");
+        inferenceSymptoms.push("skin_lesions");
       }
     }
 
@@ -61,17 +66,26 @@ export const createAssessment = async (
 
     // Call ML Inference Microservice (with fallback safety rules)
     const inferenceResult = await requestMLInference(
-      resolvedSymptoms,
+      inferenceSymptoms,
       normalizedSeverity,
       vitals,
       context,
       photoData,
-      photoMetadata
+      photoMetadata,
+      resolvedPayload.subSymptoms
     );
+
+    const storedSubSymptoms = resolvedPayload.subSymptoms.map((s) => ({
+      mainSymptomId: s.mainSymptomId,
+      subSymptomId: s.subSymptomId,
+      label: s.label,
+      mappedSymptomId: s.mappedSymptomId,
+    }));
 
     const assessment = await Assessment.create({
       userId: req.user._id,
       symptoms: resolvedSymptoms,
+      subSymptoms: storedSubSymptoms,
       severityData: normalizedSeverity,
       vitals: vitals || {},
       context: context || {},

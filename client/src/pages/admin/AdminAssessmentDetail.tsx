@@ -295,31 +295,50 @@ export const AdminAssessmentDetail: React.FC = () => {
           </h2>
           <div className="border border-slate-200 rounded-lg overflow-hidden divide-y divide-slate-100 text-xs">
             {assessment.severityData && assessment.severityData.length > 0 ? (
-              assessment.severityData.map((s, idx) => (
-                <div
-                  key={idx}
-                  className="p-3 bg-white flex flex-col sm:flex-row sm:items-center justify-between gap-2"
-                >
-                  <div className="font-semibold text-slate-800">
-                    {s.symptomId.replace(/_/g, " ").toUpperCase()}
-                    {s.notes && (
-                      <span className="text-slate-400 font-normal italic ml-2">
-                        — "{s.notes}"
+              assessment.severityData.map((s, idx) => {
+                const relatedSubs = (assessment.subSymptoms || []).filter(
+                  (sub) => sub.mainSymptomId === s.symptomId
+                );
+                return (
+                  <div
+                    key={idx}
+                    className="p-3 bg-white flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                  >
+                    <div className="space-y-1">
+                      <div className="font-semibold text-slate-800">
+                        {s.symptomId.replace(/_/g, " ").toUpperCase()}
+                        {s.notes && (
+                          <span className="text-slate-400 font-normal italic ml-2">
+                            — "{s.notes}"
+                          </span>
+                        )}
+                      </div>
+                      {relatedSubs.length > 0 && (
+                        <div className="flex flex-wrap gap-1">
+                          {relatedSubs.map((sub) => (
+                            <span
+                              key={sub.subSymptomId}
+                              className="px-2 py-0.5 rounded-full bg-blue-50 text-clinical-dark border border-blue-200 text-[11px] font-medium"
+                            >
+                              {sub.label}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                    <div className="text-slate-600 font-medium shrink-0">
+                      Severity:{" "}
+                      <span className="font-bold text-slate-900">
+                        {s.severity}/10
+                      </span>{" "}
+                      | Duration:{" "}
+                      <span className="font-bold text-slate-900">
+                        {s.duration?.value} {s.duration?.unit}
                       </span>
-                    )}
+                    </div>
                   </div>
-                  <div className="text-slate-600 font-medium">
-                    Severity:{" "}
-                    <span className="font-bold text-slate-900">
-                      {s.severity}/10
-                    </span>{" "}
-                    | Duration:{" "}
-                    <span className="font-bold text-slate-900">
-                      {s.duration?.value} {s.duration?.unit}
-                    </span>
-                  </div>
-                </div>
-              ))
+                );
+              })
             ) : (
               <div className="p-3 text-slate-500">
                 {assessment.symptoms.join(", ")}

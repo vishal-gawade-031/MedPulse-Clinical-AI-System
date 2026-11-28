@@ -8,6 +8,8 @@ import { connectDB } from "./config/db";
 import { apiRateLimiter } from "./middleware/rateLimiter";
 import { errorHandler } from "./middleware/errorHandler";
 import { User } from "./models/User";
+import { Symptom } from "./models/Symptom";
+import { SYMPTOMS_DATA } from "./seed/symptomsData";
 import { executeSeed } from "./seed/seed";
 import routes from "./routes";
 
@@ -91,6 +93,17 @@ const startServer = async () => {
     if (userCount === 0) {
       console.log("[*] Database is empty. Auto-seeding initial demo data...");
       await executeSeed();
+    } else {
+      // Ensure existing persistent databases have the latest 52 simple-English symptoms and sub-symptoms
+      await Symptom.bulkWrite(
+        SYMPTOMS_DATA.map((sym) => ({
+          updateOne: {
+            filter: { symptomId: sym.symptomId },
+            update: { $set: sym },
+            upsert: true,
+          },
+        }))
+      );
     }
 
     app.listen(ENV.PORT, () => {

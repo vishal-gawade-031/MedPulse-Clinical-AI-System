@@ -1,5 +1,12 @@
 import mongoose, { Schema, Document } from "mongoose";
 
+export interface ISelectedSubSymptom {
+  mainSymptomId: string;
+  subSymptomId: string;
+  label: string;
+  mappedSymptomId?: string;
+}
+
 export interface ISeverityItem {
   symptomId: string;
   severity: number | string; // 1-10 or "Mild" | "Moderate" | "Severe"
@@ -67,6 +74,7 @@ export interface IVisualAnalysis {
 export interface IAssessment extends Document {
   userId: mongoose.Types.ObjectId;
   symptoms: string[];
+  subSymptoms?: ISelectedSubSymptom[];
   severityData: ISeverityItem[];
   vitals: IVitals;
   context?: IContext;
@@ -99,6 +107,17 @@ const AssessmentSchema: Schema = new Schema(
       index: true,
     },
     symptoms: [{ type: String, required: true }],
+    subSymptoms: {
+      type: [
+        {
+          mainSymptomId: { type: String, required: true },
+          subSymptomId: { type: String, required: true },
+          label: { type: String, required: true },
+          mappedSymptomId: { type: String },
+        },
+      ],
+      default: [],
+    },
     severityData: [
       {
         symptomId: { type: String, required: true },

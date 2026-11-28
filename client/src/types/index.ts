@@ -29,11 +29,27 @@ export interface PatientProfile {
   bmiCategory?: string;
 }
 
+export interface SubSymptom {
+  subSymptomId: string;
+  label: string;
+  mappedSymptomId?: string;
+  triggersRedFlag?: boolean;
+}
+
+export interface SelectedSubSymptom {
+  mainSymptomId: string;
+  subSymptomId: string;
+  label: string;
+  mappedSymptomId?: string;
+}
+
 export interface Symptom {
   _id?: string;
   symptomId: string;
   name: string;
   displayName: string;
+  clinicalName?: string;
+  bodyPart?: string;
   category:
     | "General"
     | "Respiratory"
@@ -47,6 +63,7 @@ export interface Symptom {
     | "Other";
   description: string;
   isRedFlagIndicator?: boolean;
+  subSymptoms?: SubSymptom[];
 }
 
 export interface SeverityItem {
@@ -117,6 +134,7 @@ export interface Assessment {
   _id: string;
   userId: User | string;
   symptoms: string[];
+  subSymptoms?: SelectedSubSymptom[];
   severityData: SeverityItem[];
   vitals: VitalsData;
   context?: ClinicalContext;

@@ -3,7 +3,16 @@ import { X, AlertCircle } from "lucide-react";
 import { Symptom } from "../../types";
 
 interface SymptomChipProps {
-  symptom: Symptom | { symptomId: string; displayName: string; category?: string; isRedFlagIndicator?: boolean };
+  symptom:
+    | Symptom
+    | {
+        symptomId: string;
+        displayName: string;
+        bodyPart?: string;
+        category?: string;
+        isRedFlagIndicator?: boolean;
+      };
+  subLabels?: string[];
   onRemove?: () => void;
   onClick?: () => void;
   selected?: boolean;
@@ -11,11 +20,13 @@ interface SymptomChipProps {
 
 export const SymptomChip: React.FC<SymptomChipProps> = ({
   symptom,
+  subLabels = [],
   onRemove,
   onClick,
   selected = false,
 }) => {
   const isRed = symptom.isRedFlagIndicator;
+  const groupLabel = (symptom as any).bodyPart || symptom.category;
 
   return (
     <span
@@ -32,15 +43,31 @@ export const SymptomChip: React.FC<SymptomChipProps> = ({
     >
       {isRed && <AlertCircle className="w-3.5 h-3.5 text-rose-600 flex-shrink-0" />}
       <span>{symptom.displayName}</span>
-      {symptom.category && (
+      {subLabels.length > 0 && (
         <span
-          className={`text-[10px] px-1.5 py-0.2 rounded-full ${
+          className={`text-[11px] px-1.5 py-0.5 rounded-full ${
             selected
-              ? "bg-white/20 text-white"
+              ? isRed
+                ? "bg-rose-200/80 text-rose-900"
+                : "bg-white/20 text-white"
+              : "bg-slate-200 text-slate-700"
+          }`}
+          title={subLabels.join(", ")}
+        >
+          +{subLabels.length} detail{subLabels.length > 1 ? "s" : ""}
+        </span>
+      )}
+      {groupLabel && (
+        <span
+          className={`text-[10px] px-1.5 py-0.2 rounded-full hidden sm:inline ${
+            selected
+              ? isRed
+                ? "bg-rose-200/60 text-rose-900"
+                : "bg-white/20 text-white"
               : "bg-slate-200 text-slate-600"
           }`}
         >
-          {symptom.category}
+          {groupLabel}
         </span>
       )}
       {onRemove && (

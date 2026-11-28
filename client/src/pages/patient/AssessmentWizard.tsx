@@ -4,15 +4,25 @@ import { symptomService } from "../../services/symptomService";
 import { assessmentService } from "../../services/assessmentService";
 import { useAuth } from "../../context/AuthContext";
 import { useToast } from "../../context/ToastContext";
-import { Symptom, SeverityItem, VitalsData, ClinicalContext, PhotoMetadata } from "../../types";
+import {
+  Symptom,
+  SubSymptom,
+  SelectedSubSymptom,
+  SeverityItem,
+  VitalsData,
+  ClinicalContext,
+  PhotoMetadata,
+} from "../../types";
 import { SymptomChip } from "../../components/clinical/SymptomChip";
 import { ClinicalPhotoUpload } from "../../components/clinical/ClinicalPhotoUpload";
+import { RedFlagAlert } from "../../components/clinical/RedFlagAlert";
 import {
   Stethoscope,
   Search,
   Check,
   ChevronRight,
   ChevronLeft,
+  ChevronDown,
   Activity,
   Heart,
   Thermometer,
@@ -25,7 +35,38 @@ import {
   Sparkles,
   Info,
   Camera,
+  AlertOctagon,
+  PhoneCall,
 } from "lucide-react";
+
+const BODY_PART_ORDER = [
+  "Head & Nerves",
+  "Ears & Nose",
+  "Respiratory System",
+  "Chest & Heart",
+  "Stomach & Digestion",
+  "Muscles & Joints",
+  "Skin",
+  "Urinary System",
+  "Whole Body & Fever",
+  "Severe Bleeding & Emergency",
+];
+
+const CATEGORY_TO_BODY_PART: Record<string, string> = {
+  Neurological: "Head & Nerves",
+  ENT: "Ears & Nose",
+  Respiratory: "Respiratory System",
+  Cardiovascular: "Chest & Heart",
+  Gastrointestinal: "Stomach & Digestion",
+  Musculoskeletal: "Muscles & Joints",
+  Dermatological: "Skin",
+  Urinary: "Urinary System",
+  General: "Whole Body & Fever",
+  Other: "Severe Bleeding & Emergency",
+};
+
+const getSymptomBodyPart = (sym: Symptom): string =>
+  sym.bodyPart || CATEGORY_TO_BODY_PART[sym.category] || "Whole Body & Fever";
 
 export const AssessmentWizard: React.FC = () => {
   const { user, profile } = useAuth();
@@ -36,8 +77,10 @@ export const AssessmentWizard: React.FC = () => {
   const [step, setStep] = useState<number>(1);
   const [allSymptoms, setAllSymptoms] = useState<Symptom[]>([]);
   const [selectedSymptoms, setSelectedSymptoms] = useState<Symptom[]>([]);
+  const [selectedSubSymptoms, setSelectedSubSymptoms] = useState<Record<string, SubSymptom[]>>({});
   const [categoryFilter, setCategoryFilter] = useState<string>("All");
   const [searchTerm, setSearchTerm] = useState<string>("");
+  const emergencyHotline = import.meta.env.VITE_EMERGENCY_HOTLINE || "911";
 
   // Optional Clinical Photography State
   const [photoData, setPhotoData] = useState<string | null>(null);
@@ -89,40 +132,67 @@ export const AssessmentWizard: React.FC = () => {
       .catch((err) => console.error("Failed to fetch symptoms:", err));
   }, []);
 
-  const categories = [
+  const bodyPartFilters = [
     "All",
-    "General",
-    "Respiratory",
-    "Cardiovascular",
-    "Gastrointestinal",
-    "Neurological",
-    "Musculoskeletal",
-    "Dermatological",
-    "Urinary",
-    "ENT",
-    "Other",
+    ...BODY_PART_ORDER.filter((bp) =>
+      allSymptoms.some((s) => getSymptomBodyPart(s) === bp)
+    ),
   ];
 
-  // Filter symptoms
+  // Filter symptoms across simple name, clinical term, description, body part, and sub-symptoms
   const filteredSymptoms = allSymptoms.filter((s) => {
-    const matchesCategory =
-      categoryFilter === "All" || s.category === categoryFilter;
-    const matchesSearch =
-      s.displayName.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      s.description.toLowerCase().includes(searchTerm.toLowerCase());
-    return matchesCategory && matchesSearch;
+    const bodyPart = getSymptomBodyPart(s);
+    const matchesBodyPart =
+      categoryFilter === "All" || bodyPart === categoryFilter;
+    const query = searchTerm.trim().toLowerCase();
+    if (!query) return matchesBodyPart;
+    const matchesMain =
+      s.displayName.toLowerCase().includes(query) ||
+      (s.clinicalName || "").toLowerCase().includes(query) ||
+      s.description.toLowerCase().includes(query) ||
+      bodyPart.toLowerCase().includes(query);
+    const matchesSub = (s.subSymptoms || []).some((sub) =>
+      sub.label.toLowerCase().includes(query)
+    );
+    return matchesBodyPart && (matchesMain || matchesSub);
   });
 
+  // Group filtered symptoms by body part in anatomical order
+  const groupedSymptoms = BODY_PART_ORDER.map((bp) => ({
+    bodyPart: bp,
+    items: filteredSymptoms.filter((s) => getSymptomBodyPart(s) === bp),
+  })).filter((group) => group.items.length > 0);
+
+  // Compute live emergency warnings if any red-flag main or sub-symptom is checked
+  const liveRedFlags: string[] = [
+    ...selectedSymptoms
+      .filter((s) => s.isRedFlagIndicator)
+      .map((s) => `Emergency Sign Selected: ${s.displayName} — ${s.description}`),
+    ...selectedSymptoms.flatMap((s) =>
+      (selectedSubSymptoms[s.symptomId] || [])
+        .filter((sub) => sub.triggersRedFlag && !s.isRedFlagIndicator)
+        .map((sub) => `Urgent Detail Selected (${s.displayName}): ${sub.label}`)
+    ),
+  ];
+
   const toggleSymptom = (symptom: Symptom) => {
-    const exists = selectedSymptoms.find((s) => s.symptomId === symptom.symptomId);
+    const exists = selectedSymptoms.some((s) => s.symptomId === symptom.symptomId);
     if (exists) {
       setSelectedSymptoms((prev) =>
         prev.filter((s) => s.symptomId !== symptom.symptomId)
       );
+      // Collapse and clear any selected sub-symptoms for this main symptom
+      setSelectedSubSymptoms((prev) => {
+        const next = { ...prev };
+        delete next[symptom.symptomId];
+        return next;
+      });
       // Remove from severityData
-      const updated = { ...severityData };
-      delete updated[symptom.symptomId];
-      setSeverityData(updated);
+      setSeverityData((prev) => {
+        const updated = { ...prev };
+        delete updated[symptom.symptomId];
+        return updated;
+      });
     } else {
       setSelectedSymptoms((prev) => [...prev, symptom]);
       // Initialize default severity data
@@ -137,6 +207,31 @@ export const AssessmentWizard: React.FC = () => {
       }));
     }
   };
+
+  const toggleSubSymptom = (mainSymptomId: string, subSymptom: SubSymptom) => {
+    setSelectedSubSymptoms((prev) => {
+      const current = prev[mainSymptomId] || [];
+      const exists = current.some((s) => s.subSymptomId === subSymptom.subSymptomId);
+      const updated = exists
+        ? current.filter((s) => s.subSymptomId !== subSymptom.subSymptomId)
+        : [...current, subSymptom];
+      return {
+        ...prev,
+        [mainSymptomId]: updated,
+      };
+    });
+  };
+
+  const handleClearAllSymptoms = () => {
+    setSelectedSymptoms([]);
+    setSelectedSubSymptoms({});
+    setSeverityData({});
+  };
+
+  const totalSubSymptomsCount = Object.values(selectedSubSymptoms).reduce(
+    (sum, list) => sum + list.length,
+    0
+  );
 
   const handleSeverityChange = (symptomId: string, value: number) => {
     setSeverityData((prev) => ({
@@ -243,8 +338,19 @@ export const AssessmentWizard: React.FC = () => {
     }, 700);
 
     try {
+      const flattenedSubSymptoms: SelectedSubSymptom[] = selectedSymptoms.flatMap(
+        (mainSym) =>
+          (selectedSubSymptoms[mainSym.symptomId] || []).map((sub) => ({
+            mainSymptomId: mainSym.symptomId,
+            subSymptomId: sub.subSymptomId,
+            label: sub.label,
+            mappedSymptomId: sub.mappedSymptomId,
+          }))
+      );
+
       const payload = {
         symptoms: selectedSymptoms.map((s) => s.symptomId),
+        subSymptoms: flattenedSubSymptoms,
         severityData: Object.values(severityData),
         vitals,
         context,
@@ -381,15 +487,43 @@ export const AssessmentWizard: React.FC = () => {
 
       {/* STEP 1: SELECT SYMPTOMS */}
       {step === 1 && (
-        <div className="bg-white border border-clinical-border rounded-xl p-6 shadow-clinical space-y-6">
+        <div className="bg-white border border-clinical-border rounded-xl p-5 sm:p-6 shadow-clinical space-y-6">
           <div>
-            <h2 className="text-base font-bold text-slate-900">
-              Step 1: Select Your Current Symptoms
+            <h2 className="text-lg font-bold text-slate-900">
+              Step 1: What Symptoms Are You Having?
             </h2>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Choose all physiological sensations you are currently experiencing, or optionally upload a photo of your visible condition below.
+            <p className="text-sm text-slate-600 mt-1">
+              Check the main symptoms you feel right now. When you check a symptom, three extra details will open below it so you can describe it better. You can also upload a photo below.
             </p>
           </div>
+
+          {/* Always-Visible Emergency Warning Box (Never Hidden Behind Optional Selections) */}
+          <div className="p-4 bg-rose-50 border border-rose-300 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-start gap-3">
+              <AlertOctagon className="w-5 h-5 text-rose-600 flex-shrink-0 mt-0.5" />
+              <div className="space-y-0.5">
+                <p className="text-sm font-bold text-rose-950">
+                  When to Get Emergency Help Right Away
+                </p>
+                <p className="text-xs sm:text-sm text-rose-900 leading-relaxed">
+                  Do not wait if you have <strong>severe chest pain</strong>,{" "}
+                  <strong>stroke signs</strong> (face droop, arm weakness, trouble speaking),{" "}
+                  <strong>severe bleeding</strong>, <strong>fainting</strong>, or{" "}
+                  <strong>severe breathing difficulty</strong>.
+                </p>
+              </div>
+            </div>
+            <a
+              href={`tel:${emergencyHotline}`}
+              className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 bg-rose-600 hover:bg-rose-700 text-white text-xs sm:text-sm font-bold rounded-lg shadow-xs transition-colors shrink-0"
+            >
+              <PhoneCall className="w-4 h-4" />
+              <span>Call {emergencyHotline}</span>
+            </a>
+          </div>
+
+          {/* Live Red-Flag Alert when an emergency main symptom or urgent sub-symptom is checked */}
+          {liveRedFlags.length > 0 && <RedFlagAlert redFlags={liveRedFlags} />}
 
           {/* Optional Clinical Photography & Disease Image Intake */}
           <ClinicalPhotoUpload
@@ -413,7 +547,7 @@ export const AssessmentWizard: React.FC = () => {
                 <button
                   type="button"
                   onClick={handleApplyAllSuggestions}
-                  className="text-[11px] font-bold text-clinical-blue hover:underline"
+                  className="text-xs font-bold text-clinical-blue hover:underline"
                 >
                   + Add All Suggestions
                 </button>
@@ -443,33 +577,33 @@ export const AssessmentWizard: React.FC = () => {
             </div>
           )}
 
-          {/* Search & Category Filter Controls */}
+          {/* Search & Body Part Filter Controls */}
           <div className="space-y-3">
             <div className="relative">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
+              <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-3.5" />
               <input
                 type="text"
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
-                placeholder="Search symptom by name (e.g. fever, cough, chest pain, nausea)..."
+                placeholder="Search symptoms in simple words (e.g. fever, chest pain, cough, dizziness, stomach)..."
                 className="w-full pl-10 pr-4 py-2.5 rounded-lg border border-slate-300 text-sm focus:ring-2 focus:ring-clinical-blue focus:outline-hidden"
               />
             </div>
 
-            {/* Category Filter Pills */}
-            <div className="flex gap-1.5 overflow-x-auto pb-1.5 scrollbar-thin">
-              {categories.map((cat) => (
+            {/* Body Part Filter Pills */}
+            <div className="flex gap-2 overflow-x-auto pb-1.5 scrollbar-thin">
+              {bodyPartFilters.map((bp) => (
                 <button
-                  key={cat}
+                  key={bp}
                   type="button"
-                  onClick={() => setCategoryFilter(cat)}
-                  className={`px-3 py-1 rounded-full text-xs font-semibold whitespace-nowrap transition-colors ${
-                    categoryFilter === cat
+                  onClick={() => setCategoryFilter(bp)}
+                  className={`px-3.5 py-1.5 rounded-full text-xs sm:text-sm font-semibold whitespace-nowrap transition-colors ${
+                    categoryFilter === bp
                       ? "bg-clinical-blue text-white shadow-xs"
-                      : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                      : "bg-slate-100 text-slate-700 hover:bg-slate-200"
                   }`}
                 >
-                  {cat}
+                  {bp === "All" ? "All Body Parts" : bp}
                 </button>
               ))}
             </div>
@@ -478,14 +612,18 @@ export const AssessmentWizard: React.FC = () => {
           {/* Selected Symptoms Tray */}
           <div>
             <div className="flex items-center justify-between mb-2">
-              <span className="text-xs font-bold text-slate-700 uppercase tracking-wider">
-                Selected Symptoms ({selectedSymptoms.length})
+              <span className="text-xs sm:text-sm font-bold text-slate-700 uppercase tracking-wider">
+                Selected Symptoms ({selectedSymptoms.length}
+                {totalSubSymptomsCount > 0
+                  ? `, ${totalSubSymptomsCount} detail${totalSubSymptomsCount > 1 ? "s" : ""}`
+                  : ""}
+                )
               </span>
               {selectedSymptoms.length > 0 && (
                 <button
                   type="button"
-                  onClick={() => setSelectedSymptoms([])}
-                  className="text-xs text-rose-600 hover:underline font-semibold"
+                  onClick={handleClearAllSymptoms}
+                  className="text-xs sm:text-sm text-rose-600 hover:underline font-semibold"
                 >
                   Clear all
                 </button>
@@ -493,15 +631,16 @@ export const AssessmentWizard: React.FC = () => {
             </div>
 
             {selectedSymptoms.length === 0 ? (
-              <div className="p-4 border border-dashed border-slate-300 rounded-lg text-center text-xs text-slate-400">
-                No symptoms selected. Click from the catalog below to add symptoms.
+              <div className="p-4 border border-dashed border-slate-300 rounded-lg text-center text-xs sm:text-sm text-slate-500">
+                No symptoms checked yet. Choose any symptom below to get started.
               </div>
             ) : (
-              <div className="flex flex-wrap gap-2 p-3 bg-slate-50 rounded-lg border border-slate-200">
+              <div className="flex flex-wrap gap-2 p-3.5 bg-slate-50 rounded-xl border border-slate-200">
                 {selectedSymptoms.map((s) => (
                   <SymptomChip
                     key={s.symptomId}
                     symptom={s}
+                    subLabels={(selectedSubSymptoms[s.symptomId] || []).map((sub) => sub.label)}
                     selected={true}
                     onRemove={() => toggleSymptom(s)}
                   />
@@ -510,60 +649,220 @@ export const AssessmentWizard: React.FC = () => {
             )}
           </div>
 
-          {/* Available Symptoms Grid */}
-          <div>
-            <span className="text-xs font-bold text-slate-700 uppercase tracking-wider block mb-2">
-              Clinical Catalog ({filteredSymptoms.length} available)
-            </span>
-            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2.5 max-h-96 overflow-y-auto pr-1">
-              {filteredSymptoms.map((sym) => {
-                const isSelected = selectedSymptoms.some(
-                  (s) => s.symptomId === sym.symptomId
-                );
-                return (
-                  <div
-                    key={sym.symptomId}
-                    onClick={() => toggleSymptom(sym)}
-                    className={`p-3 rounded-lg border text-left cursor-pointer transition-all flex items-start justify-between gap-2 ${
-                      isSelected
-                        ? "border-clinical-blue bg-clinical-light shadow-xs"
-                        : "border-slate-200 hover:border-slate-300 hover:bg-slate-50/80"
-                    }`}
-                  >
-                    <div>
-                      <div className="flex items-center gap-1.5">
-                        <span
-                          className={`text-xs font-semibold ${
-                            isSelected ? "text-clinical-blue" : "text-slate-800"
-                          }`}
-                        >
-                          {sym.displayName}
-                        </span>
-                      </div>
-                      <p className="text-[11px] text-slate-500 line-clamp-2 mt-0.5">
-                        {sym.description}
-                      </p>
-                    </div>
-                    <div
-                      className={`w-4 h-4 rounded-md border flex items-center justify-center mt-0.5 flex-shrink-0 ${
-                        isSelected
-                          ? "bg-clinical-blue border-clinical-blue text-white"
-                          : "border-slate-300 bg-white"
-                      }`}
-                    >
-                      {isSelected && <Check className="w-3 h-3" />}
-                    </div>
-                  </div>
-                );
-              })}
+          {/* Two-Level Symptom Catalog Grouped by Body Part */}
+          <div className="space-y-6">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs sm:text-sm font-bold text-slate-700 uppercase tracking-wider">
+                Symptom Checklist by Body Part ({filteredSymptoms.length} symptoms)
+              </span>
+              <span className="text-xs text-slate-500">
+                Check a main symptom to see 3 related options
+              </span>
             </div>
+
+            {groupedSymptoms.length === 0 ? (
+              <div className="p-8 border border-slate-200 rounded-xl text-center space-y-2 bg-slate-50/50">
+                <p className="text-sm font-semibold text-slate-700">
+                  No symptoms matched "{searchTerm}"
+                </p>
+                <p className="text-xs text-slate-500">
+                  Try another simple word like pain, fever, cough, rash, or select "All Body Parts".
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-6">
+                {groupedSymptoms.map((group) => {
+                  const selectedInGroup = group.items.filter((sym) =>
+                    selectedSymptoms.some((s) => s.symptomId === sym.symptomId)
+                  ).length;
+
+                  return (
+                    <section
+                      key={group.bodyPart}
+                      className="border border-slate-200 rounded-xl p-4 sm:p-5 bg-slate-50/40 space-y-3.5"
+                    >
+                      <div className="flex items-center justify-between border-b border-slate-200/80 pb-2.5">
+                        <h3 className="text-sm sm:text-base font-bold text-slate-900">
+                          {group.bodyPart}
+                        </h3>
+                        <div className="flex items-center gap-2">
+                          {selectedInGroup > 0 && (
+                            <span className="px-2.5 py-0.5 rounded-full bg-clinical-blue text-white text-xs font-bold">
+                              {selectedInGroup} selected
+                            </span>
+                          )}
+                          <span className="text-xs font-medium text-slate-500">
+                            {group.items.length} option{group.items.length > 1 ? "s" : ""}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3 items-start">
+                        {group.items.map((sym) => {
+                          const isSelected = selectedSymptoms.some(
+                            (s) => s.symptomId === sym.symptomId
+                          );
+                          const chosenSubs = selectedSubSymptoms[sym.symptomId] || [];
+                          const isEmergency = Boolean(sym.isRedFlagIndicator);
+                          const hasSubSymptoms =
+                            Array.isArray(sym.subSymptoms) && sym.subSymptoms.length > 0;
+
+                          return (
+                            <div
+                              key={sym.symptomId}
+                              className={`rounded-xl border transition-all duration-200 ${
+                                isSelected
+                                  ? isEmergency
+                                    ? "border-rose-500 bg-rose-50/70 shadow-xs ring-1 ring-rose-300"
+                                    : "border-clinical-blue bg-blue-50/60 shadow-xs ring-1 ring-clinical-blue/25"
+                                  : isEmergency
+                                  ? "border-rose-200 bg-white hover:border-rose-300 hover:bg-rose-50/30"
+                                  : "border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50/60"
+                              }`}
+                            >
+                              {/* Level 1: Main Symptom Checkbox */}
+                              <label className="flex items-start gap-3 p-3.5 sm:p-4 cursor-pointer select-none">
+                                <input
+                                  type="checkbox"
+                                  checked={isSelected}
+                                  onChange={() => toggleSymptom(sym)}
+                                  aria-expanded={isSelected}
+                                  className="sr-only"
+                                />
+                                <span
+                                  className={`w-5 h-5 rounded-md border-2 flex items-center justify-center mt-0.5 flex-shrink-0 transition-colors ${
+                                    isSelected
+                                      ? isEmergency
+                                        ? "bg-rose-600 border-rose-600 text-white"
+                                        : "bg-clinical-blue border-clinical-blue text-white"
+                                      : isEmergency
+                                      ? "border-rose-400 bg-white"
+                                      : "border-slate-300 bg-white"
+                                  }`}
+                                >
+                                  {isSelected && <Check className="w-3.5 h-3.5 stroke-[3]" />}
+                                </span>
+
+                                <div className="flex-1 min-w-0">
+                                  <div className="flex flex-wrap items-center justify-between gap-1.5">
+                                    <span
+                                      className={`text-sm sm:text-base font-semibold leading-snug ${
+                                        isSelected
+                                          ? isEmergency
+                                            ? "text-rose-950"
+                                            : "text-clinical-dark"
+                                          : "text-slate-900"
+                                      }`}
+                                    >
+                                      {sym.displayName}
+                                    </span>
+                                    <div className="flex items-center gap-1.5">
+                                      {isEmergency && (
+                                        <span className="px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 border border-rose-300 text-[11px] font-bold">
+                                          Emergency Sign
+                                        </span>
+                                      )}
+                                      {hasSubSymptoms && (
+                                        <ChevronDown
+                                          className={`w-4 h-4 transition-transform duration-300 ${
+                                            isSelected
+                                              ? "rotate-180 text-clinical-blue"
+                                              : "text-slate-400"
+                                          }`}
+                                        />
+                                      )}
+                                    </div>
+                                  </div>
+                                  <p className="text-xs sm:text-sm text-slate-600 mt-1 leading-relaxed">
+                                    {sym.description}
+                                  </p>
+                                </div>
+                              </label>
+
+                              {/* Level 2: Smooth Expandable 3 Related Sub-Symptoms */}
+                              {hasSubSymptoms && (
+                                <div
+                                  className={`grid transition-all duration-300 ease-in-out ${
+                                    isSelected
+                                      ? "grid-rows-[1fr] opacity-100"
+                                      : "grid-rows-[0fr] opacity-0 pointer-events-none"
+                                  }`}
+                                >
+                                  <div className="overflow-hidden">
+                                    <div
+                                      className={`px-3.5 sm:px-4 pb-3.5 sm:pb-4 pt-3 border-t space-y-2 ${
+                                        isEmergency
+                                          ? "border-rose-200/80"
+                                          : "border-blue-200/80"
+                                      }`}
+                                    >
+                                      <p className="text-xs font-semibold text-slate-700">
+                                        Tell us a little more (check all that match):
+                                      </p>
+                                      <div className="space-y-1.5">
+                                        {sym.subSymptoms!.map((sub) => {
+                                          const isSubChecked = chosenSubs.some(
+                                            (c) => c.subSymptomId === sub.subSymptomId
+                                          );
+                                          return (
+                                            <label
+                                              key={sub.subSymptomId}
+                                              className={`flex items-start gap-2.5 p-2.5 rounded-lg border cursor-pointer transition-colors select-none ${
+                                                isSubChecked
+                                                  ? sub.triggersRedFlag
+                                                    ? "bg-rose-50 border-rose-400 text-rose-950"
+                                                    : "bg-white border-clinical-blue text-slate-900 shadow-2xs"
+                                                  : "bg-white/80 border-slate-200 text-slate-700 hover:bg-white hover:border-slate-300"
+                                              }`}
+                                            >
+                                              <input
+                                                type="checkbox"
+                                                checked={isSubChecked}
+                                                onChange={() =>
+                                                  toggleSubSymptom(sym.symptomId, sub)
+                                                }
+                                                className="sr-only"
+                                              />
+                                              <span
+                                                className={`w-4 h-4 rounded border-2 flex items-center justify-center mt-0.5 flex-shrink-0 transition-colors ${
+                                                  isSubChecked
+                                                    ? sub.triggersRedFlag
+                                                      ? "bg-rose-600 border-rose-600 text-white"
+                                                      : "bg-clinical-blue border-clinical-blue text-white"
+                                                    : "border-slate-300 bg-white"
+                                                }`}
+                                              >
+                                                {isSubChecked && (
+                                                  <Check className="w-3 h-3 stroke-[3]" />
+                                                )}
+                                              </span>
+                                              <span className="text-xs sm:text-sm font-medium leading-snug flex-1">
+                                                {sub.label}
+                                              </span>
+                                            </label>
+                                          );
+                                        })}
+                                      </div>
+                                    </div>
+                                  </div>
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </section>
+                  );
+                })}
+              </div>
+            )}
           </div>
 
           <div className="pt-4 border-t border-slate-100 flex justify-end">
             <button
               type="button"
               onClick={handleNextStep}
-              disabled={selectedSymptoms.length === 0}
+              disabled={selectedSymptoms.length === 0 && !photoData}
               className="inline-flex items-center gap-2 px-6 py-2.5 bg-clinical-blue hover:bg-clinical-dark text-white font-bold rounded-lg shadow-sm disabled:opacity-50 transition-colors"
             >
               <span>Continue to Severity</span>
@@ -621,12 +920,24 @@ export const AssessmentWizard: React.FC = () => {
                 >
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                     <div>
-                      <span className="font-bold text-slate-900 text-sm">
+                      <span className="font-bold text-slate-900 text-sm sm:text-base">
                         {sym.displayName}
                       </span>
-                      <span className="text-[11px] text-slate-500 block">
-                        Category: {sym.category}
+                      <span className="text-xs text-slate-500 block">
+                        Body Area: {getSymptomBodyPart(sym)}
                       </span>
+                      {(selectedSubSymptoms[sym.symptomId] || []).length > 0 && (
+                        <div className="flex flex-wrap gap-1.5 mt-1.5">
+                          {selectedSubSymptoms[sym.symptomId].map((sub) => (
+                            <span
+                              key={sub.subSymptomId}
+                              className="px-2 py-0.5 rounded-full bg-blue-50 text-clinical-dark border border-blue-200 text-[11px] font-medium"
+                            >
+                              {sub.label}
+                            </span>
+                          ))}
+                        </div>
+                      )}
                     </div>
 
                     <div className="flex items-center gap-3">
@@ -1057,22 +1368,37 @@ export const AssessmentWizard: React.FC = () => {
               <div className="divide-y divide-slate-100 border border-slate-200 rounded-lg overflow-hidden">
                 {selectedSymptoms.map((sym) => {
                   const sData = severityData[sym.symptomId];
+                  const chosenSubs = selectedSubSymptoms[sym.symptomId] || [];
                   return (
                     <div
                       key={sym.symptomId}
-                      className="p-3 bg-white flex flex-col sm:flex-row sm:items-center justify-between gap-1 text-xs"
+                      className="p-3 bg-white flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
                     >
-                      <div>
-                        <span className="font-semibold text-slate-900">
-                          {sym.displayName}
-                        </span>
-                        {sData?.notes && (
-                          <span className="text-slate-500 italic ml-2">
-                            — "{sData.notes}"
+                      <div className="space-y-1">
+                        <div>
+                          <span className="font-semibold text-slate-900 text-sm">
+                            {sym.displayName}
                           </span>
+                          {sData?.notes && (
+                            <span className="text-slate-500 italic ml-2">
+                              — "{sData.notes}"
+                            </span>
+                          )}
+                        </div>
+                        {chosenSubs.length > 0 && (
+                          <div className="flex flex-wrap gap-1.5">
+                            {chosenSubs.map((sub) => (
+                              <span
+                                key={sub.subSymptomId}
+                                className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200 text-[11px]"
+                              >
+                                {sub.label}
+                              </span>
+                            ))}
+                          </div>
                         )}
                       </div>
-                      <div className="text-slate-600 font-medium">
+                      <div className="text-slate-600 font-medium shrink-0">
                         Severity: <span className="font-bold text-slate-800">{sData?.severity}/10</span> | Duration:{" "}
                         <span className="font-bold text-slate-800">
                           {sData?.duration?.value} {sData?.duration?.unit}

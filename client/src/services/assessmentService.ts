@@ -1,8 +1,9 @@
 import { api } from "./api";
-import { Assessment, SeverityItem, VitalsData, ClinicalContext, PhotoMetadata } from "../types";
+import { Assessment, SeverityItem, SelectedSubSymptom, VitalsData, ClinicalContext, PhotoMetadata } from "../types";
 
 export interface CreateAssessmentPayload {
   symptoms: string[];
+  subSymptoms?: SelectedSubSymptom[];
   severityData: SeverityItem[];
   vitals?: VitalsData;
   context?: ClinicalContext;
